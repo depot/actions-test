@@ -39,10 +39,9 @@ jobs:
           for f in /var/run/runner.env /run/runner.env; do
             if sudo test -f "$f"; then echo "$f:"; sudo grep -oE '^(DEPOT_CACHE_PERMISSIONS_REQUIRED|DEPOT_USE_CONTROL_SERVER)=[^ ]*' "$f" || echo "  no permission keys"; fi
           done
-          for dir in /Users/runner/runner/bin /home/runner/runner/bin /opt/runner/bin /Users/runner/actions-runner/bin; do
-            [ -d "$dir" ] && for dll in "$dir"/Runner.Common.dll; do [ -f "$dll" ] && echo "$dll handoff code: $(LC_ALL=C grep -c 'cache-permissions' "$dll")"; done
+          sudo find / -maxdepth 5 -name 'Runner.Common.dll' 2>/dev/null | while read -r dll; do
+            sudo python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); print(sys.argv[1], "handoff code:", "cache-permissions".encode("utf-16-le") in d, "size:", len(d))' "$dll"
           done
-          sudo find / -maxdepth 5 -name Runner.Common.dll 2>/dev/null | while read -r dll; do echo "$dll handoff code: $(LC_ALL=C grep -c 'cache-permissions' "$dll")"; done
           if sudo test -f /var/log/actions-runner.log; then sudo grep -oE 'Cache startup[^"]{0,80}|DEPOT_CACHE_PERMISSIONS[A-Z_]*' /var/log/actions-runner.log | sort | uniq -c || echo "no cache startup lines in actions-runner.log"; fi
           if sudo test -f /var/log/agentd.log; then sudo grep -oE 'cache permission handoff.*outcome=[a-z_]+' /var/log/agentd.log | grep -oE 'outcome=[a-z_]+' || echo "no handoff in agentd.log"; fi
           sudo journalctl --no-pager 2>/dev/null | grep -oE 'cache permission handoff.*outcome=[a-z_]+' | grep -oE 'outcome=[a-z_]+' || true
