@@ -46,6 +46,8 @@ jobs:
           if sudo test -f /var/log/agentd.log; then sudo grep -oE 'cache permission handoff.*outcome=[a-z_]+' /var/log/agentd.log | grep -oE 'outcome=[a-z_]+' || echo "no handoff in agentd.log"; fi
           sudo journalctl --no-pager 2>/dev/null | grep -oE 'cache permission handoff.*outcome=[a-z_]+' | grep -oE 'outcome=[a-z_]+' || true
 
+      - uses: actions/checkout@v4
+        if: runner.os == 'macOS'
       - name: macOS runner update at warming
         if: runner.os == 'macOS'
         run: |
