@@ -1,0 +1,5 @@
+genrule(
+    name = "payload",
+    outs = ["payload.bin"],
+    cmd = "echo $(SEED) > /dev/null && head -c 20971520 /dev/urandom > $@",
+)

@@ -1,0 +1,145 @@
+name: shared cache frontend
+on:
+  push:
+    branches: [shared-cache-frontend-check]
+  workflow_dispatch: {}
+
+env:
+  KEY: shared-cache-frontend-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  endpoints:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [depot-ubuntu-24.04, depot-ubuntu-24.04-arm, depot-macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: agentd version
+        run: |
+          for pid in $(pgrep -f '[a]gentd'); do
+            exe=$(sudo readlink "/proc/$pid/exe" 2>/dev/null || sudo ps -o comm= -p "$pid")
+            echo "pid $pid: $exe -> $(sudo "$exe" --version 2>&1 | head -1)"
+          done
+      - name: cache environment
+        run: |
+          env | grep -E '^(ACTIONS_CACHE_URL|ACTIONS_RESULTS_URL|ACTIONS_CACHE_SERVICE_V2|DEPOT_ACTIONS_[A-Z_]+|DEPOT_CACHE_HOST|SCCACHE_WEBDAV_ENDPOINT|TURBO_API|NX_SELF_HOSTED_REMOTE_CACHE_SERVER|GOCACHEPROG|XCODE_XCCONFIG_FILE)=' | sort
+          if [ -f ~/.bazelrc ]; then sed -E 's/(authorization=).*/\1<redacted>/' ~/.bazelrc; else echo "no ~/.bazelrc"; fi
+      - name: listeners
+        run: |
+          if command -v ss >/dev/null; then sudo ss -ltnp | grep -E ':(977|978|980|981)\b' || true
+          else sudo lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(977|978|980|981)\b' || true; fi
+      - name: probe routes
+        run: |
+          host=$(echo "$ACTIONS_RESULTS_URL" | sed -E 's#http://([^:/]+).*#\1#')
+          for port in 977 978 980; do
+            v1=$(curl -s -o /dev/null -w '%{http_code}' "http://$host:$port/_apis/artifactcache/cache?keys=missing-$KEY&version=1" -H "Authorization: Bearer unused")
+            v2=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://$host:$port/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d "{\"key\":\"missing-$KEY\",\"version\":\"1\"}")
+            echo "port $port: v1 query $v1, twirp lookup $v2"
+          done
+
+  save:
+    runs-on: depot-ubuntu-24.04
+    outputs:
+      v2-sha: ${{ steps.payload.outputs.v2 }}
+      v1-sha: ${{ steps.payload.outputs.v1 }}
+      artifact-sha: ${{ steps.payload.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: payload
+        run: |
+          mkdir -p v2 v1 artifact
+          head -c 314572800 /dev/urandom > v2/payload.bin
+          head -c 157286400 /dev/urandom > v1/payload.bin
+          head -c 52428800 /dev/urandom > artifact/payload.bin
+          echo "v2=$(sha256sum v2/payload.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "v1=$(sha256sum v1/payload.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "artifact=$(sha256sum artifact/payload.bin | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: actions/cache v2 save
+        uses: actions/cache/save@v4
+        with:
+          path: v2
+          key: ${{ env.KEY }}-v2
+      - name: actions cache v1 save
+        working-directory: cache-check
+        run: |
+          npm install --silent
+          time node v1-cache.mjs save ../v1 "$KEY-v1"
+      - name: upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: payload-${{ github.run_attempt }}
+          path: artifact
+
+  restore:
+    needs: save
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: actions/cache v2 restore
+        uses: actions/cache/restore@v4
+        with:
+          path: v2
+          key: ${{ env.KEY }}-v2
+          fail-on-cache-miss: true
+      - name: actions cache v1 restore
+        working-directory: cache-check
+        run: |
+          npm install --silent
+          time node v1-cache.mjs restore ../v1 "$KEY-v1"
+      - name: download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: payload-${{ github.run_attempt }}
+          path: artifact
+      - name: compare checksums
+        run: |
+          test "$(sha256sum v2/payload.bin | cut -d' ' -f1)" = "${{ needs.save.outputs.v2-sha }}"
+          test "$(sha256sum v1/payload.bin | cut -d' ' -f1)" = "${{ needs.save.outputs.v1-sha }}"
+          test "$(sha256sum artifact/payload.bin | cut -d' ' -f1)" = "${{ needs.save.outputs.artifact-sha }}"
+          echo "all checksums match"
+
+  buildkit:
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3
+      - name: build and export gha cache
+        run: |
+          docker buildx build cache-check --build-arg SEED="$KEY" \
+            --cache-to type=gha,scope="$KEY",mode=max --output type=cacheonly --progress=plain
+      - name: prune local builder cache
+        run: docker buildx prune -af
+      - name: build from gha cache
+        run: |
+          docker buildx build cache-check --build-arg SEED="$KEY" \
+            --cache-from type=gha,scope="$KEY" --output type=cacheonly --progress=plain 2>&1 | tee build.log
+          grep -E 'RUN echo .* CACHED|CACHED' build.log
+
+  depot-cache:
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: turbo protocol
+        run: |
+          test -n "$TURBO_API" || { echo "TURBO_API not set"; exit 1; }
+          hash=$(echo -n "$KEY-turbo" | sha256sum | cut -c1-16)
+          head -c 10485760 /dev/urandom > turbo.bin
+          curl -sSf -X PUT "$TURBO_API/v8/artifacts/$hash?teamId=$TURBO_TEAMID" -H "Authorization: Bearer $TURBO_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary @turbo.bin
+          curl -sSf "$TURBO_API/v8/artifacts/$hash?teamId=$TURBO_TEAMID" -H "Authorization: Bearer $TURBO_TOKEN" -o turbo.out
+          cmp turbo.bin turbo.out && echo "turbo round trip ok"
+      - name: webdav protocol
+        run: |
+          path="cache-check/$(echo -n "$KEY-webdav" | sha256sum | cut -c1-32)"
+          head -c 10485760 /dev/urandom > webdav.bin
+          curl -sSf -X PUT "$SCCACHE_WEBDAV_ENDPOINT/$path" -H "Authorization: Bearer $SCCACHE_WEBDAV_TOKEN" -A sccache --data-binary @webdav.bin
+          curl -sSf "$SCCACHE_WEBDAV_ENDPOINT/$path" -H "Authorization: Bearer $SCCACHE_WEBDAV_TOKEN" -A sccache -o webdav.out
+          cmp webdav.bin webdav.out && echo "webdav round trip ok"
+      - name: bazel remote cache over grpc
+        working-directory: cache-check/bazel
+        run: |
+          bazel build //:payload --define=SEED="$KEY"
+          bazel clean --expunge
+          bazel build //:payload --define=SEED="$KEY" 2>&1 | tee build.log
+          grep -E '[0-9]+ remote cache hit' build.log
