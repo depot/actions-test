@@ -12,15 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [depot-ubuntu-24.04, depot-ubuntu-24.04-arm, depot-macos-15]
+        runner: [depot-macos-15]
     runs-on: ${{ matrix.runner }}
     steps:
       - name: agentd version
         run: |
-          for pid in $(pgrep -f '[a]gentd'); do
-            exe=$(sudo readlink "/proc/$pid/exe" 2>/dev/null || sudo ps -o comm= -p "$pid")
-            echo "pid $pid: $exe -> $(sudo "$exe" --version 2>&1 | head -1)"
-          done
+          sudo ps -eo pid,args | grep -E '[a]gentd' || true
       - name: cache environment
         run: |
           env | grep -E '^(ACTIONS_CACHE_URL|ACTIONS_RESULTS_URL|ACTIONS_CACHE_SERVICE_V2|DEPOT_ACTIONS_[A-Z_]+|DEPOT_CACHE_HOST|SCCACHE_WEBDAV_ENDPOINT|TURBO_API|NX_SELF_HOSTED_REMOTE_CACHE_SERVER|GOCACHEPROG|XCODE_XCCONFIG_FILE)=' | sort
