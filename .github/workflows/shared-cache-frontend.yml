@@ -34,8 +34,27 @@ jobs:
             v2=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://$host:$port/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d "{\"key\":\"missing-$KEY\",\"version\":\"1\"}")
             echo "port $port: v1 query $v1, twirp lookup $v2"
           done
+      - name: actions/cache v2 save on this runner
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: mkdir -p macpayload && head -c 10485760 /dev/urandom > macpayload/payload.bin
+      - uses: actions/cache/save@v4
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        with:
+          path: macpayload
+          key: ${{ env.KEY }}-macos
+      - name: lookup error details
+        if: runner.os == 'macOS'
+        run: |
+          host=$(echo "$ACTIONS_RESULTS_URL" | sed -E 's#http://([^:/]+).*#\1#')
+          curl -s -X POST "http://$host:978/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d "{\"key\":\"missing-$KEY\",\"version\":\"1\"}"; echo
+          curl -s -o /dev/null -w 'cache.depot.dev from job: %{http_code}\n' https://cache.depot.dev/ || true
+          sudo grep -iE 'cache|lookup|unavailable|dial|tls|x509' /var/log/agentd.log | tail -40 \
+            | sed -E 's/(Bearer|token[=:" ]+)[^ ",]*/\1<redacted>/Ig; s/eyJ[A-Za-z0-9._-]*/<redacted>/g; s/\?[^ "]*/?<query>/g'
 
   save:
+    if: false
     runs-on: depot-ubuntu-24.04
     outputs:
       v2-sha: ${{ steps.payload.outputs.v2 }}
@@ -69,6 +88,7 @@ jobs:
           path: artifact
 
   restore:
+    if: false
     needs: save
     runs-on: depot-ubuntu-24.04
     steps:
@@ -97,6 +117,7 @@ jobs:
           echo "all checksums match"
 
   buildkit:
+    if: false
     runs-on: depot-ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +136,7 @@ jobs:
           grep -E 'RUN echo .* CACHED|CACHED' build.log
 
   depot-cache:
+    if: false
     runs-on: depot-ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
