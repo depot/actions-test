@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [depot-macos-15]
+        runner: [depot-macos-15, depot-ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     steps:
       - name: agentd version
@@ -34,24 +34,13 @@ jobs:
             v2=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://$host:$port/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d "{\"key\":\"missing-$KEY\",\"version\":\"1\"}")
             echo "port $port: v1 query $v1, twirp lookup $v2"
           done
-      - name: actions/cache v2 save on this runner
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: mkdir -p macpayload && head -c 10485760 /dev/urandom > macpayload/payload.bin
-      - uses: actions/cache/save@v4
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        with:
-          path: macpayload
-          key: ${{ env.KEY }}-macos
-      - name: lookup error details
-        if: runner.os == 'macOS'
+      - name: cache permission handoff
         run: |
-          host=$(echo "$ACTIONS_RESULTS_URL" | sed -E 's#http://([^:/]+).*#\1#')
-          curl -s -X POST "http://$host:978/twirp/github.actions.results.api.v1.CacheService/GetCacheEntryDownloadURL" -H 'Content-Type: application/json' -d "{\"key\":\"missing-$KEY\",\"version\":\"1\"}"; echo
-          curl -s -o /dev/null -w 'cache.depot.dev from job: %{http_code}\n' https://cache.depot.dev/ || true
-          sudo grep -iE 'cache|lookup|unavailable|dial|tls|x509' /var/log/agentd.log | tail -40 \
-            | sed -E 's/(Bearer|token[=:" ]+)[^ ",]*/\1<redacted>/Ig; s/eyJ[A-Za-z0-9._-]*/<redacted>/g; s/\?[^ "]*/?<query>/g'
+          for f in /Users/runner/runner/.env /home/runner/runner/.env; do
+            if sudo test -f "$f"; then echo "$f:"; sudo grep -oE '^(DEPOT_CACHE_PERMISSIONS_REQUIRED|DEPOT_USE_CONTROL_SERVER)=[^ ]*' "$f" || echo "  no permission keys"; fi
+          done
+          if sudo test -f /var/log/agentd.log; then sudo grep -oE 'cache permission handoff.*outcome=[a-z_]+' /var/log/agentd.log | grep -oE 'outcome=[a-z_]+' || echo "no handoff in agentd.log"; fi
+          sudo journalctl --no-pager 2>/dev/null | grep -oE 'cache permission handoff.*outcome=[a-z_]+' | grep -oE 'outcome=[a-z_]+' || true
 
   save:
     if: false
