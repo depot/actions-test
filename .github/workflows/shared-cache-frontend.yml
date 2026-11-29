@@ -36,7 +36,7 @@ jobs:
           done
       - name: cache permission handoff
         run: |
-          for f in /Users/runner/runner/.env /home/runner/runner/.env; do
+          for f in /var/run/runner.env /run/runner.env; do
             if sudo test -f "$f"; then echo "$f:"; sudo grep -oE '^(DEPOT_CACHE_PERMISSIONS_REQUIRED|DEPOT_USE_CONTROL_SERVER)=[^ ]*' "$f" || echo "  no permission keys"; fi
           done
           if sudo test -f /var/log/agentd.log; then sudo grep -oE 'cache permission handoff.*outcome=[a-z_]+' /var/log/agentd.log | grep -oE 'outcome=[a-z_]+' || echo "no handoff in agentd.log"; fi
