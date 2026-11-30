@@ -46,21 +46,24 @@ jobs:
           if sudo test -f /var/log/agentd.log; then sudo grep -oE 'cache permission handoff.*outcome=[a-z_]+' /var/log/agentd.log | grep -oE 'outcome=[a-z_]+' || echo "no handoff in agentd.log"; fi
           sudo journalctl --no-pager 2>/dev/null | grep -oE 'cache permission handoff.*outcome=[a-z_]+' | grep -oE 'outcome=[a-z_]+' || true
 
-      - uses: actions/checkout@v4
-        if: runner.os == 'macOS'
-      - name: macOS runner update at warming
-        if: runner.os == 'macOS'
+      - name: actions/cache payload
         run: |
-          check() {
-            dll=/Users/runner/runner/bin/Runner.Common.dll
-            echo "runner path: $(readlink /Users/runner/runner)"
-            echo "owner: $(stat -f %Su /Users/runner/runner/bin/Runner.Listener)"
-            python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); print("handoff code:", "cache-permissions".encode("utf-16-le") in d, "size:", len(d))' "$dll"
-          }
-          check
-          sudo ./tools/runner-update-harness 2>&1 | grep -oE 'msg="[^"]*"( error="[^"]*")?'
-          check
-          /Users/runner/runner/bin/Runner.Listener --version
+          mkdir -p payload
+          head -c 1048576 /dev/urandom > payload/data.bin
+      - name: actions/cache save
+        uses: actions/cache/save@v4
+        with:
+          path: payload
+          key: ${{ env.KEY }}-${{ matrix.runner }}
+      - name: remove local payload
+        run: rm -rf payload
+      - name: actions/cache restore
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: payload
+          key: ${{ env.KEY }}-${{ matrix.runner }}
+          fail-on-cache-miss: true
 
   save:
     if: false
