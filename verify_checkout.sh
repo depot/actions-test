@@ -2,7 +2,8 @@
 set -euo pipefail
 
 mode=$1
-assert() { local label=$1; shift; if "$@"; then echo "PASS $label"; else echo "FAIL $label"; exit 1; fi; }
+failed=0
+assert() { local label=$1; shift; if "$@"; then echo "PASS $label"; else echo "FAIL $label"; failed=1; fi; }
 at_least() { [[ "$1" -ge "$2" ]]; }
 
 commits=$(git rev-list --count HEAD)
@@ -40,3 +41,4 @@ if [[ "$mode" == *filter* ]]; then
   assert "missing object was not read from GitHub" test "$(grep -c 'fetch origin ' trace.txt || true)" = 0
   rm trace.txt
 fi
+exit "$failed"
