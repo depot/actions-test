@@ -84,4 +84,4 @@ jobs:
           sparse-checkout: |
             /verify_checkout.sh
             /fixtures/included/
-      - run: ./verify_checkout.sh "sparse filter"
+      - run: ./verify_checkout.sh "sparse complete-pack"
