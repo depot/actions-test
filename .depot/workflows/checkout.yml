@@ -1,0 +1,87 @@
+name: Validate Depot Code checkout options
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  plain:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./verify_checkout.sh "plain"
+
+  depth2:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - run: ./verify_checkout.sh "depth2"
+
+  full:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: ./verify_checkout.sh "full"
+
+  filter:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          filter: blob:none
+          fetch-depth: 2
+      - run: ./verify_checkout.sh "filter"
+
+  full-filter:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: ./verify_checkout.sh "full filter"
+
+  sparse:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            fixtures/included
+      - run: ./verify_checkout.sh "sparse filter"
+
+  sparse-depth2:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: |
+            fixtures/included
+      - run: ./verify_checkout.sh "sparse filter depth2"
+
+  sparse-patterns:
+    runs-on: depot-ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /verify_checkout.sh
+            /fixtures/included/
+      - run: ./verify_checkout.sh "sparse filter"
